@@ -1114,13 +1114,13 @@ function addAdminPanel(user){
    try{
     const snap=await getDocs(collection(db,'products'));
     const existingIds=new Set(snap.docs.map(d=>d.id));
-    const existingKeys=new Set(snap.docs.map(d=>String((d.data().brand||'')+' '+(d.data().model||d.data().spec||'')+' '+(d.data().name||'')).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()));
+    const existingProducts=snap.docs.map(d=>{const p=d.data();return {brand:String(p.brand||'').toLowerCase(),text:String((p.model||'')+' '+(p.spec||'')+' '+(p.name||'')).toLowerCase().replace(/[^a-z0-9]+/g,' '),id:d.id}});
     for(let i=0;i<catalogue.length;i+=5){
      const batch=catalogue.slice(i,i+5);
      const writes=await Promise.allSettled(batch.map(item=>{
       const id='generator-'+item.brand.toLowerCase()+'-'+item.model.toLowerCase();
       const key=(item.brand+' '+item.model).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-      if(existingIds.has(id)||existingKeys.has(key))return Promise.resolve('skipped');
+      if(existingIds.has(id)||existingProducts.some(p=>p.brand===item.brand.toLowerCase()&&p.text.includes(item.model.toLowerCase())))return Promise.resolve('skipped');
       const price=item.sourcePrice+5000;
       const product={id,name:item.name,brand:item.brand,model:item.model,type:'generator',category:'Generators',categories:['Generators'],base:price,salePrice:null,sourcePrice:item.sourcePrice,sourceStore:item.sourceStore,sourceUrl:item.sourceUrl,tag:'New',spec:item.model+' • Petrol generator',details:'Generator model '+item.model+'. Starting method and capacity should be confirmed against the exact supplier listing before advertising.',description:item.name+'. Contact Izzy Power Electronics Hub to confirm current availability, warranty and delivery.',location:'Check availability',stockQuantity:null,trackInventory:false,featured:false,img:'',images:[],createdBy:auth.currentUser.uid,createdAt:new Date().toISOString(),updatedAt:serverTimestamp(),importedFrom:'Generator catalogue',importedAt:new Date().toISOString()};
       return setDoc(doc(db,'products',id),product);
