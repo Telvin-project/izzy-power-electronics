@@ -88,6 +88,23 @@ function parsePage(html,out) {
   }
 }
 
+function parseApiProducts(payload,out) {
+  const source=payload?.products||payload?.data?.products||payload?.data||[];
+  const list=Array.isArray(source)?source:Object.values(source||{});
+  for(const p of list){
+    if(!p||typeof p!=='object')continue;
+    const name=plain(p.product||p.name||p.title||'');
+    const price=priceNumber(p.price||p.base_price||p.list_price);
+    const pairs=p.image_pairs||p.images||{};
+    const pairList=Array.isArray(pairs)?pairs:Object.values(pairs||{});
+    const first=pairList[0]||p.main_pair||p.main_image||{};
+    const imageObj=first.detailed||first.icon||first;
+    const image=absolute(imageObj.http_image_path||imageObj.image_path||imageObj.url||p.image||p.image_url);
+    const slug=p.seo_name||p.slug||'';
+    const url=absolute(slug?('/nigeria-en/'+slug):('/nigeria-en/index.php?dispatch=products.view&product_id='+(p.product_id||p.id||'')));
+    if(name&&price&&image&&url)addProduct(out,{name,price,image,url});
+  }
+}
 module.exports=async function handler(req,res) {
   res.setHeader('Cache-Control','s-maxage=300, stale-while-revalidate=900');
   res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -95,7 +112,27 @@ module.exports=async function handler(req,res) {
   const requested=Math.max(1,Math.min(240,Number(req.query?.limit)||220));
   const items=[];let pagesScanned=0;const errors=[];let htmlBytes=0,productLinksSeen=0;
   try{
-    // Search contains the full Fouani catalogue (currently 821 listings).
+    // First try the standard CS-Cart storefront products API. If it is public,
+    // it returns structured prices and image paths and is much safer than HTML scraping.
+    const apiUrl='https://fouanistore.com/api/products?items_per_page='+requested+'&page=1&status=A';
+    try{
+      const apiResponse=await fetch(apiUrl,{headers:{'User-Agent':'Mozilla/5.0 (compatible; IzzyPowerCatalogueImporter/1.0)','Accept':'application/json'}});
+      const apiText=await apiResponse.text();
+      if(apiResponse.ok){
+        let apiPayload;try{apiPayload=JSON.parse(apiText)}catch{}
+        if(apiPayload){
+          parseApiProducts(apiPayload,items);
+          if(items.length){
+            return res.status(200).json({source:'Fouani product API',count:Math.min(items.length,requested),pagesScanned:1,items:items.slice(0,requested)});
+          }
+        }
+      } else {
+        errors.push('Fouani product API returned HTTP '+apiResponse.status);
+      }
+    }catch(apiError){errors.push('Fouani product API request failed: '+String(apiError?.message||apiError))}
+    // Search/shop HTML fallback. The product page may render data client-side,
+    // so a failure here is reported honestly rather than importing incomplete rows.
+    // Search contains the full Fouani catalogue; shop pagination is the fallback.
     // Try search pagination first, then shop pagination as a fallback.
     for(const base of BASES){
       let emptyPages=0;
