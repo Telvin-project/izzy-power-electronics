@@ -142,7 +142,7 @@ function parsePage(html,out) {
   }
   // Fallback: inspect individual product links with a much tighter neighbourhood
   // so the image/price from an adjacent card cannot be assigned to the wrong item.
-  if(out.length===before) {
+  {
     for(const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
       const attrs=m[1]||'',href=attr(attrs,'href');
       if(!href||/\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=(?:products|categories)\./i.test(href))continue;
@@ -184,24 +184,8 @@ module.exports=async function handler(req,res) {
   const requested=Math.max(1,Math.min(240,Number(req.query?.limit)||220));
   const items=[];let pagesScanned=0;const errors=[];let htmlBytes=0,productLinksSeen=0;
   try{
-    // First try the standard CS-Cart storefront products API. If it is public,
-    // it returns structured prices and image paths and is much safer than HTML scraping.
-    const apiUrl='https://fouanistore.com/api/products?items_per_page='+requested+'&page=1&status=A';
-    try{
-      const apiResponse=await fetch(apiUrl,{headers:{'User-Agent':'Mozilla/5.0 (compatible; IzzyPowerCatalogueImporter/1.0)','Accept':'application/json'}});
-      const apiText=await apiResponse.text();
-      if(apiResponse.ok){
-        let apiPayload;try{apiPayload=JSON.parse(apiText)}catch{errors.push('Fouani product API returned HTTP 200 but not JSON')}
-        if(apiPayload){
-          parseApiProducts(apiPayload,items);
-          if(items.length){
-            return res.status(200).json({source:'Fouani product API',count:Math.min(items.length,requested),pagesScanned:1,items:items.slice(0,requested)});
-          }
-        }
-      } else {
-        errors.push('Fouani product API returned HTTP '+apiResponse.status);
-      }
-    }catch(apiError){errors.push('Fouani product API request failed: '+String(apiError?.message||apiError))}
+    // Use Fouani's public HTML catalogue directly. Its legacy /api/products
+    // endpoint returns 404, so avoid wasting the import request on that dead route.
     // Search/shop HTML fallback. The product page may render data client-side,
     // so a failure here is reported honestly rather than importing incomplete rows.
     // Search contains the full Fouani catalogue; shop pagination is the fallback.
