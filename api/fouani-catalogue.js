@@ -29,11 +29,11 @@ function addProduct(out,p) {
   const image=absolute(Array.isArray(p.image)?(typeof p.image[0]==='string'?p.image[0]:p.image[0]?.url):(typeof p.image==='object'?p.image?.url:p.image));
   const price=priceNumber(p.price||p.offers?.price||p.offers?.lowPrice||p.amount);
   const url=absolute(p.url||p.productUrl||p.offers?.url);
-  if(!name||name.length<4||!image||!price||!url)return;
+  if(!name||name.length<4||!url)return;
   if(/add to cart|view details|sold out|quick view/i.test(name))return;
   const key=url.split('?')[0].toLowerCase();
   if(out.some(x=>x.sourceUrl.split('?')[0].toLowerCase()===key||x.name.toLowerCase()===name.toLowerCase()))return;
-  out.push({name,image,price,sourceUrl:url,sourceStore:'Fouani'});
+  out.push({name,image,price,sourceUrl:url,sourceStore:'Fouani',description:plain(p.description||p.descriptionHtml||''),details:plain(p.details||''),spec:plain(p.spec||p.sku||'')});
 }
 function fromJson(value,out) {
   if(!value)return;
@@ -156,7 +156,7 @@ function parsePage(html,out) {
     const next=i+1<starts.length?(starts[i+1].index||html.length):html.length;
     const segment=html.slice(pos,Math.min(next,pos+12000));
     const p=productCardData(segment);
-    if(p.name&&p.image&&p.price&&p.url)addProduct(out,p);
+    if(p.name&&p.url)addProduct(out,p);
   }
   // Fallback over actual product-detail links, not every navigation link.
   for(const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)){
@@ -172,13 +172,45 @@ function parsePage(html,out) {
     if(!p.url)p.url=absolute(href);
     const own=plain(m[2])||plain(attr(attrs,'title'))||plain(attr(attrs,'aria-label'));
     if((!p.name||p.name.length<4)&&own.length>=4&&own.length<=240)p.name=own;
-    if(p.name&&p.image&&p.price&&p.url)addProduct(out,p);
+    if(p.name&&p.url)addProduct(out,p);
   }
   // Also accept embedded schema.org product records.
   for(const m of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
     try{fromJson(JSON.parse(m[1]),out)}catch{}
   }
   return out.length-before;
+}
+async function enrichProduct(item) {
+  if(item.image&&item.price)return item;
+  try {
+    const response=await fetch(item.sourceUrl,{headers:{'User-Agent':'Mozilla/5.0 (compatible; IzzyPowerCatalogueImporter/1.0)','Accept':'text/html,application/xhtml+xml'}});
+    if(!response.ok)return item;
+    const html=await response.text();
+    const meta={};
+    for(const m of html.matchAll(/<meta\\b[^>]*>/gi)){
+      const tag=m[0],key=(attr(tag,'property')||attr(tag,'name')||attr(tag,'itemprop')).toLowerCase(),value=attr(tag,'content');
+      if(key&&value)meta[key]=decodeHtml(value);
+    }
+    const structured=[];
+    for(const m of html.matchAll(/<script[^>]*type=[\"']application\\/ld\\+json[\"'][^>]*>([\\s\\S]*?)<\\/script>/gi)){
+      try{fromJson(JSON.parse(m[1]),structured)}catch{}
+    }
+    const product=structured.find(p=>p.name&&p.sourceUrl===item.sourceUrl)||structured.find(p=>p.name);
+    if(!item.name)item.name=plain(meta['og:title']||html.match(/<h1[^>]*>([\\s\\S]*?)<\\/h1>/i)?.[1]||html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]||'');
+    if(!item.image)item.image=absolute(meta['og:image']||meta['twitter:image']||product?.image||nearestImage(html));
+    if(!item.price){
+      const raw=meta['product:price:amount']||meta['og:price:amount']||meta['price']||meta['itemprop=price']||product?.price;
+      item.price=priceNumber(raw);
+      if(!item.price){
+        const match=decodeHtml(html).match(/(?:NGN|₦)\\s*([\\d][\\d,]*(?:\\.\\d{1,2})?)/i);
+        if(match)item.price=priceNumber(match[1]);
+      }
+    }
+    item.description=plain(meta['og:description']||meta['description']||product?.description||item.description||'');
+    item.details=item.description||item.details||'';
+    item.spec=item.spec||plain(meta['product:retailer_item_id']||'');
+  } catch(error) { console.warn('Fouani detail enrichment failed:',item.sourceUrl,error); }
+  return item;
 }
 function parseApiProducts(payload,out) {
   const source=payload?.products||payload?.data?.products||payload?.data||[];
@@ -223,6 +255,14 @@ module.exports=async function handler(req,res) {
       }
       if(items.length>=requested)break;
     }
+    // Listing cards can omit price/image fields in their initial HTML. Resolve those
+    // missing fields from the official product detail page before returning import rows.
+    for(let i=0;i<items.length;i+=10){
+      const batch=items.slice(i,i+10);
+      await Promise.all(batch.map(enrichProduct));
+    }
+    const complete=items.filter(item=>item.name&&item.sourceUrl&&item.image&&item.price>0);
+    items.splice(0,items.length,...complete);
     if(!items.length){
       const sample=await fetch(BASES[0],{headers:{'User-Agent':'Mozilla/5.0 (compatible; IzzyPowerCatalogueImporter/1.0)','Accept':'text/html,application/xhtml+xml'}}).then(r=>r.text()).catch(()=> '');
       const title=sample.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g,' ').trim()||'not available';
