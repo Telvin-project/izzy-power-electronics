@@ -70,7 +70,7 @@ function productCardData(context) {
   for (const m of anchors) {
     const attrs = m[1] || '';
     const href = attr(attrs,'href');
-    if (!href || /\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=(?:products|categories)\./i.test(href)) continue;
+    if (!href || /\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=categories\./i.test(href)) continue;
     const candidate = absolute(href);
     if (!candidate || !/fouanistore\.com\/nigeria-en\//i.test(candidate)) continue;
     const label = plain(m[2]) || plain(attr(attrs,'title')) || plain(attr(attrs,'aria-label'));
@@ -145,7 +145,7 @@ function parsePage(html,out) {
   {
     for(const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
       const attrs=m[1]||'',href=attr(attrs,'href');
-      if(!href||/\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=(?:products|categories)\./i.test(href))continue;
+      if(!href||/\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=categories\./i.test(href))continue;
       const pos=m.index||0,start=Math.max(0,pos-1800),end=Math.min(html.length,pos+2600);
       const context=html.slice(start,end);
       const p=productCardData(context);
