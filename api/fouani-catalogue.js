@@ -187,22 +187,22 @@ async function enrichProduct(item) {
     if(!response.ok)return item;
     const html=await response.text();
     const meta={};
-    for(const m of html.matchAll(/<meta\\b[^>]*>/gi)){
+    for(const m of html.matchAll(/<meta\b[^>]*>/gi)){
       const tag=m[0],key=(attr(tag,'property')||attr(tag,'name')||attr(tag,'itemprop')).toLowerCase(),value=attr(tag,'content');
       if(key&&value)meta[key]=decodeHtml(value);
     }
     const structured=[];
-    for(const m of html.matchAll(/<script[^>]*type=[\"']application\\/ld\\+json[\"'][^>]*>([\\s\\S]*?)<\\/script>/gi)){
+    for(const m of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
       try{fromJson(JSON.parse(m[1]),structured)}catch{}
     }
     const product=structured.find(p=>p.name&&p.sourceUrl===item.sourceUrl)||structured.find(p=>p.name);
-    if(!item.name)item.name=plain(meta['og:title']||html.match(/<h1[^>]*>([\\s\\S]*?)<\\/h1>/i)?.[1]||html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]||'');
+    if(!item.name)item.name=plain(meta['og:title']||html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'');
     if(!item.image)item.image=absolute(meta['og:image']||meta['twitter:image']||product?.image||nearestImage(html));
     if(!item.price){
       const raw=meta['product:price:amount']||meta['og:price:amount']||meta['price']||meta['itemprop=price']||product?.price;
       item.price=priceNumber(raw);
       if(!item.price){
-        const match=decodeHtml(html).match(/(?:NGN|₦)\\s*([\\d][\\d,]*(?:\\.\\d{1,2})?)/i);
+        const match=decodeHtml(html).match(/(?:NGN|₦)\s*([\d][\d,]*(?:\.\d{1,2})?)/i);
         if(match)item.price=priceNumber(match[1]);
       }
     }
