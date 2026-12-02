@@ -18,7 +18,7 @@ function plain(html='') {
 }
 function absolute(url) {
   if(!url||/^(data:|javascript:|#)/i.test(url))return '';
-  try{return new URL(url,'https://fouanistore.com').href}catch{return ''}
+  try{return new URL(decodeHtml(String(url).trim()),'https://fouanistore.com/nigeria-en/shop').href}catch{return ''}
 }
 function priceNumber(value) {
   const n=Number(String(value||'').replace(/[^\d.]/g,''));
@@ -72,7 +72,9 @@ function productCardData(context) {
     const href = attr(attrs,'href');
     if (!href || /\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=categories\./i.test(href)) continue;
     const candidate = absolute(href);
-    if (!candidate || !/fouanistore\.com\/nigeria-en\//i.test(candidate)) continue;
+    if (!candidate || (!/fouanistore\.com/i.test(candidate) && !/salvaworld\.com/i.test(candidate))) continue;
+    const route = candidate.toLowerCase();
+    if (!(/dispatch=products\.view|\/nigeria-en\/(?!shop(?:[/?#]|$)|search(?:[/?#]|$)|cart(?:[/?#]|$)|index\.php(?:[?#]|$))[a-z0-9_-]/i.test(route))) continue;
     const label = plain(m[2]) || plain(attr(attrs,'title')) || plain(attr(attrs,'aria-label'));
     const imageAlt = [...(m[2]||'').matchAll(/<img\b([^>]*)>/gi)].map(x=>plain(attr(x[1],'alt'))).find(Boolean);
     const possible = label || plain(attr(attrs,'title')) || plain(attr(attrs,'aria-label')) || imageAlt || '';
