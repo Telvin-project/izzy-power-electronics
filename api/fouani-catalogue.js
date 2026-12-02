@@ -63,31 +63,103 @@ function nearestPrice(context,center=Math.floor(context.length/2)) {
   found.sort((a,b)=>Math.abs(a.at-center)-Math.abs(b.at-center));
   return found[0]?.price||0;
 }
+function productCardData(context) {
+  const anchors = [...context.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+  let url = '';
+  let name = '';
+  for (const m of anchors) {
+    const attrs = m[1] || '';
+    const href = attr(attrs,'href');
+    if (!href || /\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=(?:products|categories)\./i.test(href)) continue;
+    const candidate = absolute(href);
+    if (!candidate || !/fouanistore\.com\/nigeria-en\//i.test(candidate)) continue;
+    const label = plain(m[2]) || plain(attr(attrs,'title')) || plain(attr(attrs,'aria-label'));
+    const imageAlt = [...(m[2]||'').matchAll(/<img\b([^>]*)>/gi)].map(x=>plain(attr(x[1],'alt'))).find(Boolean);
+    const possible = label || plain(attr(attrs,'title')) || plain(attr(attrs,'aria-label')) || imageAlt || '';
+    if (possible.length >= 4 && possible.length <= 240) {
+      url = candidate;
+      name = possible;
+      break;
+    }
+  }
+  if (!name) {
+    const image = context.match(/<img\b([^>]*)>/i);
+    name = image ? plain(attr(image[1],'alt') || attr(image[1],'title')) : '';
+  }
+  if (!url) {
+    const match = context.match(/(?:href|data-ca-target-url)\s*=\s*["']([^"']*(?:\/nigeria-en\/)[^"']+)["']/i);
+    if (match && !/\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)/i.test(match[1])) url = absolute(match[1]);
+  }
+  const decoded = decodeHtml(context);
+  const text = plain(decoded);
+  let price = 0;
+  const priceMatches = [];
+  for (const re of [
+    /(?:NGN|₦)\s*([\d][\d,]*(?:\.\d{1,2})?)/gi,
+    /(?:ty-price-num|ty-price|price-num|product-price)[^>]*>\s*([\d][\d,]*(?:\.\d{1,2})?)/gi,
+    /data-(?:price|ca-price)\s*=\s*["']([\d,.]+)["']/gi
+  ]) {
+    for (const m of decoded.matchAll(re)) {
+      const n = priceNumber(m[1]);
+      if (n) priceMatches.push({at:m.index||0,price:n});
+    }
+  }
+  if (priceMatches.length) {
+    const titleAt = name ? decoded.toLowerCase().indexOf(name.toLowerCase()) : -1;
+    priceMatches.sort((a,b)=>Math.abs(a.at-(titleAt<0?0:titleAt))-Math.abs(b.at-(titleAt<0?0:titleAt)));
+    price = priceMatches[0].price;
+  } else {
+    const m = text.match(/(?:NGN|₦)\s*([\d][\d,]*(?:\.\d{1,2})?)/i);
+    price = m ? priceNumber(m[1]) : 0;
+  }
+  let image = '';
+  const imageTags = [...context.matchAll(/<img\b([^>]*)>/gi)];
+  const imageCandidates = imageTags.map(m => {
+    const a=m[1]||'';
+    return attr(a,'data-src') || attr(a,'data-lazy-src') || attr(a,'data-original') ||
+      attr(a,'data-image') || attr(a,'src') || attr(a,'srcset').split(',')[0].trim().split(/\s+/)[0] ||
+      attr(a,'alt');
+  }).filter(Boolean);
+  image = absolute(imageCandidates.find(u=>!/^data:|placeholder|blank\./i.test(u))||'');
+  if (!image) {
+    const bg = context.match(/(?:data-background|background-image)\s*[:=]\s*["']?url\(([^)]+)\)/i);
+    if (bg) image = absolute(bg[1].replace(/["']/g,'').trim());
+  }
+  return {name,image,price,url};
+}
 function parsePage(html,out) {
-  for(const m of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
-    try{fromJson(JSON.parse(m[1]),out)}catch{}
+  const before = out.length;
+  // Parse product-card containers first. Fouani uses a CS-Cart storefront, whose
+  // product cards may render the title in an image alt attribute rather than link text.
+  const cardRe = /<(?:div|li|article)\b[^>]*class=["'][^"']*(?:ty-column|ty-grid-list__item|ty-product|ut2-gl__item|product-card|product-item|grid-item)[^"']*["'][^>]*>/gi;
+  const starts = [...html.matchAll(cardRe)];
+  for (let i=0;i<starts.length;i++) {
+    const pos=starts[i].index||0;
+    const next=i+1<starts.length?(starts[i+1].index||html.length):html.length;
+    const segment=html.slice(pos,Math.min(next,pos+16000));
+    const p=productCardData(segment);
+    if(p.name&&p.image&&p.price&&p.url)addProduct(out,p);
   }
-  const links=[...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
-  for(const m of links){
-    const href=m[1],open=m[0].slice(0,m[0].indexOf('>'));
-    if(/\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=/i.test(href))continue;
-    const name=plain(m[2])||plain(attr(open,'title'))||plain(attr(open,'aria-label'));
-    if(!name||name.length<5||name.length>240)continue;
-    const pos=m.index||0,start=Math.max(0,pos-4200),context=html.slice(start,Math.min(html.length,pos+5200)),center=pos-start;
-    const image=nearestImage(context,center),price=nearestPrice(context,center);
-    if(image&&price)addProduct(out,{name,image,price,url:href});
+  // Fallback: inspect individual product links with a much tighter neighbourhood
+  // so the image/price from an adjacent card cannot be assigned to the wrong item.
+  if(out.length===before) {
+    for(const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const attrs=m[1]||'',href=attr(attrs,'href');
+      if(!href||/\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=(?:products|categories)\./i.test(href))continue;
+      const pos=m.index||0,start=Math.max(0,pos-1800),end=Math.min(html.length,pos+2600);
+      const context=html.slice(start,end);
+      const p=productCardData(context);
+      const ownText=plain(m[2])||plain(attr(attrs,'title'))||plain(attr(attrs,'aria-label'));
+      if(ownText.length>=4&&ownText.length<=240)p.name=ownText;
+      p.url=absolute(href);
+      if(p.name&&p.image&&p.price&&p.url)addProduct(out,p);
+    }
   }
-  // Also inspect heading-based cards where title, image and price are siblings.
-  for(const m of html.matchAll(/<h[2-5]\b[^>]*>([\s\S]*?)<\/h[2-5]>/gi)){
-    const name=plain(m[1]);if(!name||name.length<5||name.length>240)continue;
-    const pos=m.index||0,start=Math.max(0,pos-4500),context=html.slice(start,Math.min(html.length,pos+5500)),center=pos-start;
-    const image=nearestImage(context,center),price=nearestPrice(context,center);
-    const hrefMatch=context.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>/i);
-    const href=hrefMatch?.[1]||'';
-    if(image&&price&&href&&!/\/(?:shop|search|cart|checkout|account|login|register)(?:[/?#]|$)|dispatch=/i.test(href))addProduct(out,{name,image,price,url:href});
+  // Structured product metadata is often present even when the visible card is sparse.
+  for(const m of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try { fromJson(JSON.parse(m[1]),out); } catch {}
   }
 }
-
 function parseApiProducts(payload,out) {
   const source=payload?.products||payload?.data?.products||payload?.data||[];
   const list=Array.isArray(source)?source:Object.values(source||{});
