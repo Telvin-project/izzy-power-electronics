@@ -98,7 +98,7 @@ function parseApiProducts(payload,out) {
     const pairs=p.image_pairs||p.images||{};
     const pairList=Array.isArray(pairs)?pairs:Object.values(pairs||{});
     const first=pairList[0]||p.main_pair||p.main_image||{};
-    const imageObj=first.detailed||first.icon||first;
+    const imageObj=typeof first==='string'?{url:first}:(first.detailed||first.icon||first);
     const image=absolute(imageObj.http_image_path||imageObj.image_path||imageObj.url||p.image||p.image_url);
     const slug=p.seo_name||p.slug||'';
     const url=absolute(slug?('/nigeria-en/'+slug):('/nigeria-en/index.php?dispatch=products.view&product_id='+(p.product_id||p.id||'')));
@@ -119,7 +119,7 @@ module.exports=async function handler(req,res) {
       const apiResponse=await fetch(apiUrl,{headers:{'User-Agent':'Mozilla/5.0 (compatible; IzzyPowerCatalogueImporter/1.0)','Accept':'application/json'}});
       const apiText=await apiResponse.text();
       if(apiResponse.ok){
-        let apiPayload;try{apiPayload=JSON.parse(apiText)}catch{}
+        let apiPayload;try{apiPayload=JSON.parse(apiText)}catch{errors.push('Fouani product API returned HTTP 200 but not JSON')}
         if(apiPayload){
           parseApiProducts(apiPayload,items);
           if(items.length){
@@ -151,7 +151,7 @@ module.exports=async function handler(req,res) {
       const sample=await fetch(BASES[0],{headers:{'User-Agent':'Mozilla/5.0 (compatible; IzzyPowerCatalogueImporter/1.0)','Accept':'text/html,application/xhtml+xml'}}).then(r=>r.text()).catch(()=> '');
       const title=sample.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g,' ').trim()||'not available';
       const priceTokens=(sample.match(/(?:NGN|₦|&#8358;|&#x20a6;)[^<]{0,40}/gi)||[]).slice(0,5);
-      throw new Error(`Fouani pages were reached, but no complete product cards could be extracted. No products were saved. Diagnostic: ${pagesScanned} pages scanned, ${htmlBytes} HTML characters, ${productLinksSeen} links inspected; response title: ${title}; price samples: ${priceTokens.join(' | ')||'none'}. This points to a source-page markup or access change, not a Firebase write failure.`);
+      throw new Error(`Fouani catalogue could not be imported. No products were saved. Product API check: ${errors.join(' | ')||'No usable structured products returned'}. HTML fallback: ${pagesScanned} pages scanned, ${htmlBytes} HTML characters, ${productLinksSeen} links inspected; response title: ${title}; currency samples: ${priceTokens.join(' | ')||'none'}. This is a source-catalogue access/extraction issue, not a Firebase write failure.`);
     }
     return res.status(200).json({source:'Fouani Nigeria official catalogue',count:Math.min(items.length,requested),pagesScanned,items:items.slice(0,requested)});
   }catch(error){
