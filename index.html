@@ -1037,7 +1037,7 @@ function addAdminPanel(user){
  panel.querySelector('#vaImportFouani')?.addEventListener('click',async()=>{
    const btn=panel.querySelector('#vaImportFouani');
    if(!auth.currentUser||auth.currentUser.email?.toLowerCase()!==ADMIN||!auth.currentUser.emailVerified){msg('Sign in with the verified administrator account before importing products.');return}
-   if(!confirm('Import real product listings from Fouani Nigeria until this store has up to 200 products. Existing products will be preserved and matching products skipped. Fouani prices will be copied as listed; verify price and availability before promoting products. Continue?'))return;
+   if(!confirm('Import real product listings from Fouani Nigeria until this store has up to 200 products. Existing products will be preserved and matching products skipped. Fouani prices will be imported exactly as displayed; no markup will be added. Continue?'))return;
    btn.disabled=true;const original=btn.textContent;let added=0,skipped=0,failed=0;
    try{
      const current=await getDocs(collection(db,'products'));
@@ -1062,7 +1062,7 @@ function addAdminPanel(user){
        seen.add(key);
        if(existingNames.has(key)||existingUrls.has(url)){skipped++;continue}
        const category=categoryFor(name),id='fouani-'+slug(name);
-       candidates.push({id,name,brand:brandFor(name),type:category.toLowerCase().replace(/[^a-z]+/g,'-'),category,categories:[category],base:Number(item.price)+5000,salePrice:null,sourcePrice:Number(item.price),sourceStore:'Fouani',sourceUrl:item.sourceUrl,img:item.image,images:[item.image],spec:'',details:'Product listing imported from Fouani Nigeria. Confirm current specifications, price and availability with the supplier before advertising.',description:name+' — product listed by Fouani Nigeria. Please verify current price and availability before accepting orders.',tag:'New',location:'Supplier availability to be confirmed',stockQuantity:null,trackInventory:false,featured:false,new:false,createdBy:auth.currentUser.uid,createdAt:new Date().toISOString(),importedFrom:'Fouani',importedAt:new Date().toISOString()});
+       candidates.push({id,name,brand:brandFor(name),type:category.toLowerCase().replace(/[^a-z]+/g,'-'),category,categories:[category],base:Number(item.price),salePrice:null,sourcePrice:Number(item.price),sourceStore:'Fouani',sourceUrl:item.sourceUrl,img:item.image,images:[item.image],spec:'',details:'Product listing imported from Fouani Nigeria. Confirm current specifications, price and availability with the supplier before advertising.',description:name+' — product listed by Fouani Nigeria. Please verify current price and availability before accepting orders.',tag:'New',location:'Supplier availability to be confirmed',stockQuantity:null,trackInventory:false,featured:false,new:false,createdBy:auth.currentUser.uid,createdAt:new Date().toISOString(),importedFrom:'Fouani',importedAt:new Date().toISOString()});
        if(candidates.length>=needed)break;
      }
      if(!candidates.length)throw new Error('No new Fouani products were available to add. Existing catalogue entries were preserved. Fouani records found: '+payload.items.length+'.');
