@@ -92,11 +92,15 @@ function findArrayDeep(value: unknown): Array<Record<string, unknown>> | undefin
 }
 
 function normalizeNigeriaPhone(input: string): string {
-  const raw = input.trim().replace(/[\s().-]/g, '');
-  if (raw.startsWith('+')) return raw;
-  if (raw.startsWith('234')) return '+' + raw;
-  if (raw.startsWith('0') && raw.length === 11) return '+234' + raw.slice(1);
-  return raw;
+  const digits = String(input || '').replace(/\D/g, '');
+  let normalized = digits;
+  if (digits.startsWith('0') && digits.length === 11) normalized = '234' + digits.slice(1);
+  else if (digits.startsWith('234')) normalized = digits;
+  else if (digits.length === 10) normalized = '234' + digits;
+  if (!/^234[789][01]\d{8}$/.test(normalized)) {
+    throw new Error('Enter a valid Nigerian mobile number, for example 08012345678 or +2348012345678.');
+  }
+  return '+' + normalized;
 }
 
 function idempotencyKey(uid: string, applicationRef: string, action: string): string {
