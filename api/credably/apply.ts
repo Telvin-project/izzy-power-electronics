@@ -12,7 +12,7 @@ async function getFirebasePublicCerts(): Promise<Record<string, string>> {
   const response = await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
   if (!response.ok) throw new Error('Unable to verify Firebase sign-in token.');
   const cacheControl = response.headers.get('cache-control') || '';
-  const maxAge = Number(cacheControl.match(/max-age=(\\d+)/)?.[1] || 3600);
+  const maxAge = Number(cacheControl.match(/max-age=(\d+)/)?.[1] || 3600);
   const keys = await response.json() as Record<string, string>;
   cachedCerts = { keys, expiresAt: now + maxAge * 1000 };
   return keys;
@@ -220,7 +220,7 @@ export default async function handler(req: any, res: any) {
     let newlyCreated = false;
 
     if (!customerId) {
-      const parts = customerName.split(/\\s+/);
+      const parts = customerName.split(/\s+/);
       const firstName = parts.shift() || customerName;
       const lastName = parts.join(' ') || firstName;
       const created = await credablyRequest('/customers', apiKey, {
